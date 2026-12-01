@@ -8,7 +8,7 @@
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
     html { min-height: 100%; background:#130b22; }
-    body { background:#130b22; color:#fff8ff; font-family:Arial,sans-serif; text-align:center; padding:25px; margin:0; }
+    body { background:#130b22; color:#fff8ff; font-family:Arial,sans-serif; text-align:center; padding:25px 25px 90px; margin:0; }
     .panel { background:#24133b; padding:20px; margin:15px auto; border-radius:18px; max-width:400px; border:1px solid rgba(255,146,70,.3); }
     button { background:#8e39b6; color:white; border:0; border-radius:12px; padding:13px; margin:5px; font-size:16px; cursor:pointer; touch-action:manipulation; }
     button:disabled { opacity:.55; }
@@ -27,11 +27,46 @@
     .token-box { max-width:440px; margin:12px auto; }
     .token-box input { width:min(90%,360px); box-sizing:border-box; padding:11px; border-radius:8px; border:1px solid #75458d; background:#24133b; color:white; }
     .hint { color:#b9a2ce; font-size:13px; line-height:1.5; }
-    .mic-button { width:96px; height:96px; border-radius:50%; padding:0; display:flex; align-items:center; justify-content:center; margin:12px auto; background:#e34e9a; box-shadow:0 0 18px rgba(255,87,177,.3); transition:transform .08s ease; }
-    .mic-button svg { width:42px; height:42px; fill:white; }
-    .mic-button:active { transform:scale(.95); }
+    .discord-buttons { display:flex; align-items:center; justify-content:center; gap:12px; margin:12px 0 0; }
+    .discord-item { display:flex; flex-direction:column; align-items:center; gap:4px; }
+    .discord-button { width:96px; height:96px; border-radius:50%; padding:0; display:flex; align-items:center; justify-content:center; margin:0; transition:transform .08s ease; }
+    .discord-button svg { width:42px; height:42px; fill:white; }
+    .discord-button:active { transform:scale(.95); }
+    .mic-button { background:#e34e9a; box-shadow:0 0 18px rgba(255,87,177,.3); }
+    .deafen-button { background:#3aa7d8; box-shadow:0 0 18px rgba(80,180,255,.3); }
+    .discord-caption { font-size:12px; color:#b9a2ce; }
     .mic-status { font-size:16px; color:#65d6ff; margin:12px 0 4px; }
     .connection-indicator { display:none; }
+
+    /* File exchange */
+    .exchange-fab { position:fixed; right:18px; bottom:18px; z-index:20; width:56px; height:56px; border-radius:50%; margin:0; padding:0; display:flex; align-items:center; justify-content:center; background:#3aa7d8; box-shadow:0 8px 24px rgba(0,0,0,.45); }
+    .exchange-fab svg { width:26px; height:26px; fill:white; }
+    .exchange-modal { position:fixed; inset:0; z-index:30; display:none; align-items:center; justify-content:center; padding:16px; background:rgba(10,5,18,.8); }
+    .exchange-modal.open { display:flex; }
+    .exchange-card { width:min(560px,100%); max-height:90vh; overflow:auto; background:#24133b; border:1px solid rgba(255,146,70,.35); border-radius:18px; padding:16px; text-align:left; box-shadow:0 20px 60px rgba(0,0,0,.55); }
+    .exchange-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+    .exchange-head h2 { margin:0; font-size:20px; }
+    .exchange-close { margin:0; padding:6px 10px; font-size:16px; line-height:1; background:#552775; }
+    .exchange-drop { border:1px dashed #75458d; border-radius:12px; padding:14px; text-align:center; color:#b9a2ce; font-size:13px; margin-bottom:8px; }
+    .exchange-drop.dragover { border-color:#ff9ccf; background:rgba(255,97,174,.08); }
+    .exchange-pick { display:inline-block; margin:0 0 0 6px; padding:7px 11px; border-radius:10px; background:#8e39b6; color:white; cursor:pointer; font-size:14px; }
+    .exchange-status { min-height:18px; margin:4px 0; font-size:13px; color:#65d6ff; overflow-wrap:anywhere; }
+    .exchange-status.error { color:#ff75a8; }
+    .exchange-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+    .exchange-toolbar button { margin:0; padding:8px 11px; font-size:14px; }
+    .exchange-list { display:flex; flex-direction:column; gap:8px; margin:4px 0 14px; }
+    .exchange-item { display:flex; align-items:center; gap:10px; padding:8px; border-radius:12px; background:#1c0f30; border:1px solid rgba(255,146,70,.16); }
+    .exchange-thumb { width:44px; height:44px; border-radius:8px; background:#552775; color:#ffb66d; display:flex; align-items:center; justify-content:center; font-size:20px; overflow:hidden; flex:0 0 auto; }
+    .exchange-thumb img { width:100%; height:100%; object-fit:cover; }
+    .exchange-meta { flex:1 1 auto; min-width:0; }
+    .exchange-name { display:block; color:#ffd09a; font-size:14px; text-decoration:none; overflow-wrap:anywhere; }
+    .exchange-name:hover { text-decoration:underline; }
+    .exchange-sub { margin-top:2px; font-size:12px; color:#b9a2ce; }
+    .exchange-actions { display:flex; gap:6px; flex:0 0 auto; }
+    .exchange-actions button { margin:0; padding:7px 9px; font-size:13px; }
+    .exchange-delete { background:#8e2b57; }
+    .exchange-text { width:100%; min-height:80px; resize:vertical; border-radius:10px; border:1px solid #75458d; background:#1c0f30; color:white; padding:10px; font-family:inherit; font-size:14px; }
+    .exchange-empty { padding:8px 0; font-size:13px; color:#b9a2ce; }
 
     /* On iPhone 13 landscape (844 x 390 CSS px), put controls in one viewport row. */
     @media screen and (orientation: landscape) and (max-height: 500px) {
@@ -109,8 +144,10 @@
       .ctrl svg { width:22px; height:22px; }
       .ctrl.play { width:clamp(46px, 14vh, 58px); height:clamp(46px, 14vh, 58px); }
       .ctrl.play svg { width:26px; height:26px; }
-      .mic-button { width:clamp(60px, 20vh, 86px); height:clamp(60px, 20vh, 86px); margin:clamp(6px, 2.5vh, 12px) auto 0; }
-      .mic-button svg { width:clamp(28px, 9vh, 40px); height:clamp(28px, 9vh, 40px); }
+      .discord-buttons { gap:clamp(6px, 1.5vw, 10px); margin:clamp(6px, 2.5vh, 12px) 0 0; }
+      .discord-button { width:clamp(58px, 19vh, 82px); height:clamp(58px, 19vh, 82px); }
+      .discord-button svg { width:clamp(26px, 8vh, 36px); height:clamp(26px, 8vh, 36px); }
+      .discord-caption { display:none; }
       #volumeText { font-size:clamp(21px, 6vh, 28px); margin:4px 0; }
       #volumeDown, #volumeUp { width:35px; height:35px; padding:0; margin:3px; font-size:20px; }
       #volumeSlider { width:95%; margin:9px auto 0; }
@@ -122,6 +159,15 @@
       body > h1, .token-box { display:none; }
       .music-panel, .mic-panel, .volume-panel { grid-row:2; }
       .monitor-panel { display:none !important; }
+    }
+
+    @media screen and (orientation: landscape) and (max-height: 500px) {
+      .exchange-fab { width:46px; height:46px; right:10px; bottom:10px; }
+      .exchange-fab svg { width:22px; height:22px; }
+      .exchange-modal { padding:8px; }
+      .exchange-card { max-height:96vh; padding:12px; }
+      .exchange-list { max-height:38vh; overflow:auto; }
+      .exchange-text { min-height:56px; }
     }
   </style>
 </head>
@@ -148,10 +194,21 @@
   </div>
 
   <div class="panel mic-panel">
-    <h2>🎤 Микрофон Discord</h2>
-    <button id="micButton" class="mic-button" aria-label="Переключить микрофон Discord">
-      <svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0H3a9 9 0 0 0 8 8.94V22h2v-2.06A9 9 0 0 0 21 11z"/></svg>
-    </button>
+    <h2>🎧 Discord</h2>
+    <div class="discord-buttons">
+      <div class="discord-item">
+        <button id="micButton" class="discord-button mic-button" aria-label="Переключить микрофон Discord (NumPad +)">
+          <svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0H3a9 9 0 0 0 8 8.94V22h2v-2.06A9 9 0 0 0 21 11z"/></svg>
+        </button>
+        <span class="discord-caption">Микрофон</span>
+      </div>
+      <div class="discord-item">
+        <button id="deafenButton" class="discord-button deafen-button" aria-label="Переключить наушники Discord (NumPad -)">
+          <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0-9 9v6a3 3 0 0 0 3 3h2v-8H5v-1a7 7 0 0 1 14 0v1h-3v8h2a3 3 0 0 0 3-3v-6a9 9 0 0 0-9-9z"/></svg>
+        </button>
+        <span class="discord-caption">Наушники</span>
+      </div>
+    </div>
   </div>
 
   <div class="panel volume-panel">
@@ -166,6 +223,36 @@
     <p>RAM</p><div class="number" id="ram">Загрузка...</div>
     <p>Использовано RAM</p><div class="number" id="ram_used">Загрузка...</div>
     <p id="connection">Подключение...</p>
+  </div>
+
+  <button id="exchangeButton" class="exchange-fab" aria-label="Обмен файлами" title="Обмен файлами">
+    <svg viewBox="0 0 24 24"><path d="M16 4H8a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3zm-1 12H9v-2h6v2zm0-4H9v-2h6v2zm0-4H9V6h6v2z"/></svg>
+  </button>
+
+  <div class="exchange-modal" id="exchangeModal" role="dialog" aria-modal="true" aria-labelledby="exchangeTitle">
+    <div class="exchange-card">
+      <div class="exchange-head">
+        <h2 id="exchangeTitle">📁 Обмен файлами</h2>
+        <button class="exchange-close" id="exchangeClose" aria-label="Закрыть">✕</button>
+      </div>
+      <div class="exchange-drop" id="exchangeDrop">
+        Перетащи файлы сюда или
+        <label class="exchange-pick">выбери на устройстве<input type="file" id="exchangeFiles" multiple hidden></label>
+      </div>
+      <div class="exchange-status" id="exchangeStatus"></div>
+      <div class="exchange-toolbar">
+        <button id="exchangeRefresh">Обновить список</button>
+      </div>
+      <div class="exchange-list" id="exchangeList"></div>
+      <label class="hint" for="exchangeText">Текст или ссылка для ПК</label>
+      <textarea class="exchange-text" id="exchangeText" placeholder="Вставь текст или ссылку..."></textarea>
+      <div class="exchange-toolbar">
+        <button id="exchangeSendText">Скопировать на ПК</button>
+        <button id="exchangeOpenLink">Открыть ссылку на ПК</button>
+        <button id="exchangeGetClipboard">Забрать текст с ПК</button>
+      </div>
+      <p class="hint">Файлы сохраняются в папку <code>exchange</code> рядом с server.py. Исполняемые файлы не запускаются автоматически — только скачиваются.</p>
+    </div>
   </div>
 
   <script>
@@ -203,19 +290,193 @@
       connection('Подключение...'); updateStatus();
     });
 
-    document.getElementById('micButton').addEventListener('click', async event => {
-      const button = event.currentTarget;
+    async function sendDiscordHotkey(button, path, label) {
       button.disabled = true;
       try {
-        const data = await api('/discord/mute', {method:'POST'});
+        const data = await api(path, {method:'POST'});
         if (!data.sent || data.success === false) {
           throw new Error(data.warning || data.detail || data.error || 'Команда не отправлена');
         }
-        connection(data.warning ? `🟠 ${data.warning}` : '🟢 Команда микрофона отправлена');
+        connection(data.warning ? `🟠 ${data.warning}` : `🟢 ${label}: команда отправлена`);
       } catch (error) {
-        connection(`🔴 Микрофон Discord: ${error.message}`);
+        connection(`🔴 ${label}: ${error.message}`);
       } finally { button.disabled = false; }
+    }
+    document.getElementById('micButton').addEventListener('click', event =>
+      sendDiscordHotkey(event.currentTarget, '/discord/mute', 'Микрофон Discord'));
+    document.getElementById('deafenButton').addEventListener('click', event =>
+      sendDiscordHotkey(event.currentTarget, '/discord/deafen', 'Наушники Discord'));
+
+    // --- File exchange ---
+    const exchangeModal = document.getElementById('exchangeModal');
+    const exchangeList = document.getElementById('exchangeList');
+    const exchangeStatus = document.getElementById('exchangeStatus');
+    const exchangeFilesInput = document.getElementById('exchangeFiles');
+    const exchangeDrop = document.getElementById('exchangeDrop');
+    let exchangeLoaded = false;
+
+    function exchangeMessage(text, isError = false) {
+      exchangeStatus.textContent = text || '';
+      exchangeStatus.classList.toggle('error', isError);
+    }
+    function formatBytes(bytes) {
+      const value = Number(bytes) || 0;
+      if (value < 1024) return `${value} Б`;
+      const units = ['КБ', 'МБ', 'ГБ'];
+      let size = value / 1024, index = 0;
+      while (size >= 1024 && index < units.length - 1) { size /= 1024; index += 1; }
+      return `${size.toFixed(size >= 10 ? 0 : 1)} ${units[index]}`;
+    }
+    function formatDate(timestamp) {
+      try {
+        return new Date(timestamp * 1000).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
+      } catch (_) { return ''; }
+    }
+    function renderExchange(files) {
+      exchangeList.replaceChildren();
+      if (!files || !files.length) {
+        const empty = document.createElement('div');
+        empty.className = 'exchange-empty';
+        empty.textContent = 'Пока пусто. Загрузи первый файл.';
+        exchangeList.append(empty);
+        return;
+      }
+      for (const file of files) {
+        const row = document.createElement('div');
+        row.className = 'exchange-item';
+        const thumb = document.createElement('div');
+        thumb.className = 'exchange-thumb';
+        if (file.image && file.inline_url) {
+          const img = document.createElement('img');
+          img.src = file.inline_url;
+          img.alt = '';
+          img.loading = 'lazy';
+          thumb.append(img);
+        } else {
+          thumb.textContent = file.image ? '🖼️' : '📄';
+        }
+        const meta = document.createElement('div');
+        meta.className = 'exchange-meta';
+        const link = document.createElement('a');
+        link.className = 'exchange-name';
+        link.href = file.url;
+        link.textContent = file.name;
+        const sub = document.createElement('div');
+        sub.className = 'exchange-sub';
+        sub.textContent = `${formatBytes(file.size)} · ${formatDate(file.modified)}` + (file.warning ? ' · ⚠️ исполняемый' : '');
+        meta.append(link, sub);
+        const actions = document.createElement('div');
+        actions.className = 'exchange-actions';
+        const remove = document.createElement('button');
+        remove.className = 'exchange-delete';
+        remove.type = 'button';
+        remove.textContent = 'Удалить';
+        remove.addEventListener('click', () => deleteExchangeFile(file.name));
+        actions.append(remove);
+        row.append(thumb, meta, actions);
+        exchangeList.append(row);
+      }
+    }
+    async function loadExchange(force = false) {
+      if (exchangeLoaded && !force) return;
+      try {
+        const data = await api('/exchange');
+        renderExchange(data.files || []);
+        exchangeLoaded = true;
+        exchangeMessage(`Максимум ${data.max_upload_mb} МБ за одну загрузку`);
+      } catch (error) {
+        exchangeMessage(`Не удалось получить список: ${error.message}`, true);
+      }
+    }
+    function uploadExchangeFiles(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+      const form = new FormData();
+      files.forEach(file => form.append('files', file));
+      const request = new XMLHttpRequest();
+      request.open('POST', '/exchange/upload');
+      request.setRequestHeader('X-PC-Control-Token', localStorage.getItem('pcControlToken') || '');
+      request.upload.onprogress = event => {
+        if (event.lengthComputable) exchangeMessage(`Загрузка: ${Math.round(event.loaded / event.total * 100)}%`);
+      };
+      request.onload = () => {
+        let data = {};
+        try { data = JSON.parse(request.responseText || '{}'); } catch (_) {}
+        if (request.status >= 200 && request.status < 300 && data.success) {
+          exchangeMessage(`Загружено файлов: ${(data.uploaded || []).length}`);
+          renderExchange(data.items || []);
+          exchangeLoaded = true;
+        } else if (request.status === 413) {
+          exchangeMessage('Слишком большая загрузка (лимит 500 МБ за раз)', true);
+        } else {
+          exchangeMessage(data.error || `Ошибка загрузки (HTTP ${request.status})`, true);
+        }
+      };
+      request.onerror = () => exchangeMessage('Ошибка сети при загрузке', true);
+      exchangeMessage('Загрузка...');
+      request.send(form);
+    }
+    async function deleteExchangeFile(name) {
+      if (!confirm(`Удалить «${name}»?`)) return;
+      try {
+        const data = await api('/exchange/delete', {method:'POST', body: JSON.stringify({name})});
+        renderExchange(data.items || []);
+        exchangeMessage('Файл удалён');
+      } catch (error) {
+        exchangeMessage(`Не удалось удалить: ${error.message}`, true);
+      }
+    }
+    async function sendExchangeText(open) {
+      const text = document.getElementById('exchangeText').value;
+      if (!text.trim()) { exchangeMessage('Введи текст или ссылку', true); return; }
+      try {
+        await api('/exchange/text', {method:'POST', body: JSON.stringify({text, open})});
+        exchangeMessage(open ? 'Ссылка открыта на ПК' : 'Текст скопирован в буфер обмена ПК');
+      } catch (error) {
+        exchangeMessage(`Ошибка: ${error.message}`, true);
+      }
+    }
+    async function getExchangeClipboard() {
+      try {
+        const data = await api('/exchange/clipboard');
+        document.getElementById('exchangeText').value = data.text || '';
+        exchangeMessage(data.truncated ? 'Текст с ПК получен (обрезан до 20 000 символов)' : 'Текст с ПК получен');
+      } catch (error) {
+        exchangeMessage(`Не удалось прочитать буфер обмена: ${error.message}`, true);
+      }
+    }
+    function openExchange() {
+      exchangeModal.classList.add('open');
+      exchangeMessage('');
+      loadExchange(true);
+    }
+    function closeExchange() { exchangeModal.classList.remove('open'); }
+
+    document.getElementById('exchangeButton').addEventListener('click', openExchange);
+    document.getElementById('exchangeClose').addEventListener('click', closeExchange);
+    exchangeModal.addEventListener('click', event => {
+      if (event.target === exchangeModal) closeExchange();
     });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && exchangeModal.classList.contains('open')) closeExchange();
+    });
+    document.getElementById('exchangeRefresh').addEventListener('click', () => loadExchange(true));
+    document.getElementById('exchangeSendText').addEventListener('click', () => sendExchangeText(false));
+    document.getElementById('exchangeOpenLink').addEventListener('click', () => sendExchangeText(true));
+    document.getElementById('exchangeGetClipboard').addEventListener('click', getExchangeClipboard);
+    exchangeFilesInput.addEventListener('change', event => {
+      uploadExchangeFiles(event.target.files);
+      event.target.value = '';
+    });
+    ['dragenter', 'dragover'].forEach(name => exchangeDrop.addEventListener(name, event => {
+      event.preventDefault();
+      exchangeDrop.classList.add('dragover');
+    }));
+    ['dragleave', 'drop'].forEach(name => exchangeDrop.addEventListener(name, event => {
+      event.preventDefault();
+      exchangeDrop.classList.remove('dragover');
+    }));
+    exchangeDrop.addEventListener('drop', event => uploadExchangeFiles(event.dataTransfer.files));
 
     function showVolume(value) { document.getElementById('volumeText').textContent = `${Math.round(Number(value))}%`; }
     async function setVolume(value) {
