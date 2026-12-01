@@ -2,17 +2,17 @@
 
 ## Вариант для поля «About» (русский, ~200 символов)
 
-Веб-панель для Windows-ПК: громкость, музыка с обложками, мониторинг CPU/RAM и хоткей Discord. Работает локально и в LAN с защитой токеном. Запуск одним кликом.
+Веб-панель для Windows-ПК: громкость, музыка, мониторинг CPU/RAM, кнопки Discord и обмен файлами с телефоном. Работает локально и в LAN с защитой токеном. Запуск одним кликом.
 
 ## Вариант для поля «About» (английский)
 
-Web dashboard for Windows PC: system volume, music control with cover art, CPU/RAM monitoring and a Discord mute hotkey. Local by default, token-protected LAN access. One-click setup.
+Web dashboard for Windows PC: volume, music, CPU/RAM monitoring, Discord mute/deafen buttons and file exchange with your phone. Local by default, token-protected LAN access. One-click setup.
 
 ## Теги (Topics) для репозитория
 
 ```
 windows  python  flask  pc-control  remote-control  discord
-media-control  volume-control  lan  psutil  pycaw  winrt
+media-control  volume-control  file-sharing  lan  psutil  pycaw  winrt
 ```
 
 ## Развёрнутое описание (можно вставить в начало README.md)
@@ -23,7 +23,8 @@ media-control  volume-control  lan  psutil  pycaw  winrt
 
 - 🔊 менять системную громкость ползунком и кнопками `−` / `+`;
 - 🎵 управлять музыкой через медиа API Windows: предыдущий трек, play/pause, следующий, название, исполнитель и обложка;
-- 🎤 отправлять хоткей Discord (NumPad `+`) одной кнопкой;
+- 🎤 / 🎧 отправлять хоткеи Discord: NumPad `+` — микрофон, NumPad `−` — наушники (одновременно микрофон и звук);
+- 📁 обмениваться файлами и текстом с телефоном через отдельную папку `exchange`;
 - 📊 показывать загрузку CPU, RAM и объём занятой памяти;
 - 🟢 отображать состояние подключения и запрашивать токен прямо в интерфейсе.
 
