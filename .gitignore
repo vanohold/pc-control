@@ -16,6 +16,9 @@ server_runtime.err.log
 *.bak_*
 *.zip
 
+# Файлы, принятые через обменник
+exchange/
+
 # Python / виртуальное окружение
 __pycache__/
 *.py[cod]
