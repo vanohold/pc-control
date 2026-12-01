@@ -8,15 +8,20 @@ import asyncio
 import ctypes
 from ctypes import wintypes
 import hashlib
+import hmac
 import ipaddress
 import logging
+import mimetypes
 import multiprocessing
 import os
 import secrets
+import shutil
 import threading
 import time
+import webbrowser
 from collections import OrderedDict
 from pathlib import Path
+from urllib.parse import quote, urlparse
 
 from flask import Flask, g, jsonify, make_response, request, send_from_directory
 from werkzeug.exceptions import BadRequest
@@ -58,9 +63,30 @@ COVER_READ_TIMEOUT = 10.0
 COVER_RETRY_AFTER_TIMEOUT = 20.0
 CPU_SAMPLE_INTERVAL = 1.0
 
-# Discord has no unauthenticated local API for reading mute state. This button
-# only sends the user's configured NumPad + key; it never claims to know state.
+# File exchange: a dedicated folder only, no access to the rest of the disk.
+EXCHANGE_DIR = BASE_DIR / "exchange"
+EXCHANGE_MAX_UPLOAD_MB = int(os.environ.get("PC_CONTROL_UPLOAD_MB", "500"))
+EXCHANGE_MAX_UPLOAD = EXCHANGE_MAX_UPLOAD_MB * 1024 * 1024
+EXCHANGE_URL_TTL = 3600
+EXCHANGE_MAX_TEXT = 20000
+EXCHANGE_INLINE_EXT = {"jpg", "jpeg", "png", "gif", "webp", "bmp", "avif"}
+EXCHANGE_WARN_EXT = {
+    "exe", "bat", "cmd", "com", "ps1", "psm1", "vbs", "vbe", "js", "jse",
+    "wsf", "wsh", "msi", "msp", "scr", "lnk", "reg", "hta", "cpl", "jar",
+    "py", "pyw", "sh", "url",
+}
+EXCHANGE_RESERVED_NAMES = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
+EXCHANGE_UNSAFE_CHARS = '<>:"/\\|?*'
+
+# Discord has no unauthenticated local API for reading mute/deafen state. These
+# buttons only send the user's configured hotkeys (NumPad + / NumPad -) and
+# never claim to know the actual state.
 VK_ADD = 0x6B
+VK_SUBTRACT = 0x6D
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_SCANCODE = 0x0008
@@ -173,7 +199,7 @@ def _send_vk(vk):
     except Exception as exc:
         raise OSError(err2 or err, f"SendInput failed (vk {sent}/2 err {err}, scan {sent2}/2 err {err2}); keybd_event fallback failed: {exc}") from exc
 app = Flask(__name__, static_folder=None)
-app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+app.config["MAX_CONTENT_LENGTH"] = EXCHANGE_MAX_UPLOAD + 4 * 1024 * 1024
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("pc-control")
 
@@ -186,6 +212,7 @@ _cover_reader_state = {"stalled": False, "started_at": None, "retry_after": 0.0}
 _command_lock = threading.Lock()
 _cpu_lock = threading.Lock()
 _cpu_cache = {"value": 0.0, "time": 0.0}
+_exchange_lock = threading.Lock()
 
 psutil.cpu_percent(interval=None)
 
@@ -216,6 +243,148 @@ def _error(message, status):
     return jsonify({"error": message}), status
 
 
+@app.errorhandler(413)
+def payload_too_large(_exc):
+    return _error(
+        f"Слишком большая загрузка (максимум {EXCHANGE_MAX_UPLOAD_MB} МБ за раз)", 413
+    )
+
+
+def _safe_exchange_name(raw):
+    """Keep Unicode names but strip path separators, control and reserved characters."""
+    name = (raw or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    name = "".join(ch for ch in name if ch.isprintable() and ch not in EXCHANGE_UNSAFE_CHARS)
+    name = name.strip(" .")
+    if not name or name in {".", ".."}:
+        return "file"
+    stem, dot, ext = name.rpartition(".")
+    if not dot:
+        stem, ext = name, ""
+    stem = stem.strip(" .") or "file"
+    if stem.upper() in EXCHANGE_RESERVED_NAMES:
+        stem = f"_{stem}"
+    ext = ext[:16]
+    limit = max(1, 120 - len(ext) - (1 if ext else 0))
+    stem = stem[:limit]
+    return f"{stem}.{ext}" if ext else stem
+
+
+def _exchange_path(name):
+    """Resolve a file name strictly inside EXCHANGE_DIR."""
+    if not isinstance(name, str) or not name.strip():
+        return None
+    if Path(name).name != name:
+        return None
+    candidate = EXCHANGE_DIR / name
+    try:
+        candidate.resolve().relative_to(EXCHANGE_DIR.resolve())
+    except (OSError, ValueError):
+        return None
+    return candidate if candidate.is_file() else None
+
+
+def _unique_exchange_path(name):
+    path = EXCHANGE_DIR / name
+    if not path.exists():
+        return path
+    stem, ext = os.path.splitext(name)
+    for index in range(1, 1000):
+        candidate = EXCHANGE_DIR / f"{stem} ({index}){ext}"
+        if not candidate.exists():
+            return candidate
+    raise OSError("Too many files with the same name")
+
+
+def _exchange_signature(name, expires):
+    key = TOKEN.encode("utf-8") if TOKEN else b"pc-control-local"
+    message = f"{name}\n{expires}".encode("utf-8")
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def _exchange_file_url(name, inline=False):
+    suffix = "?inline=1" if inline else ""
+    if not LAN_MODE:
+        return f"/exchange/file/{quote(name)}{suffix}"
+    expires = int(time.time()) + EXCHANGE_URL_TTL
+    signature = _exchange_signature(name, expires)
+    separator = "&" if suffix else "?"
+    return f"/exchange/file/{quote(name)}{suffix}{separator}exp={expires}&sig={signature}"
+
+
+def _exchange_signature_valid():
+    expires = request.args.get("exp", type=int) or 0
+    signature = request.args.get("sig", "")
+    name = (request.view_args or {}).get("name", "")
+    if expires < int(time.time()) or not signature:
+        return False
+    return secrets.compare_digest(signature, _exchange_signature(name, expires))
+
+
+def _exchange_items():
+    if not EXCHANGE_DIR.is_dir():
+        return []
+    try:
+        paths = sorted(EXCHANGE_DIR.iterdir(), key=lambda item: item.stat().st_mtime, reverse=True)
+    except OSError:
+        log.exception("Listing exchange folder failed")
+        return []
+    items = []
+    for path in paths:
+        try:
+            if not path.is_file() or path.name.startswith("."):
+                continue
+            stat = path.stat()
+        except OSError:
+            continue
+        ext = path.suffix.lower().lstrip(".")
+        items.append({
+            "name": path.name,
+            "size": stat.st_size,
+            "modified": int(stat.st_mtime),
+            "image": ext in EXCHANGE_INLINE_EXT,
+            "warning": ext in EXCHANGE_WARN_EXT,
+            "url": _exchange_file_url(path.name),
+            "inline_url": _exchange_file_url(path.name, inline=True) if ext in EXCHANGE_INLINE_EXT else None,
+        })
+    return items
+
+
+def _open_clipboard():
+    import win32clipboard
+
+    last_error = None
+    for _ in range(6):
+        try:
+            win32clipboard.OpenClipboard()
+            return win32clipboard
+        except Exception as exc:
+            last_error = exc
+            time.sleep(0.05)
+    raise last_error
+
+
+def _set_clipboard_text(text):
+    win32clipboard = _open_clipboard()
+    try:
+        win32clipboard.EmptyClipboard()
+        win32clipboard.SetClipboardData(win32clipboard.CF_UNICODETEXT, text)
+    finally:
+        win32clipboard.CloseClipboard()
+
+
+def _get_clipboard_text():
+    win32clipboard = _open_clipboard()
+    try:
+        if win32clipboard.IsClipboardFormatAvailable(win32clipboard.CF_UNICODETEXT):
+            return win32clipboard.GetClipboardData(win32clipboard.CF_UNICODETEXT) or ""
+        if win32clipboard.IsClipboardFormatAvailable(win32clipboard.CF_TEXT):
+            raw = win32clipboard.GetClipboardData(win32clipboard.CF_TEXT) or b""
+            return raw.decode("mbcs", errors="replace")
+        return ""
+    finally:
+        win32clipboard.CloseClipboard()
+
+
 def _private_client():
     address = request.remote_addr
     if not address:
@@ -234,12 +403,20 @@ def protect_api():
     if not _private_client():
         return _error("Local/private network access only", 403)
 
+    endpoint = request.endpoint or ""
+    if request.content_length and request.content_length > 64 * 1024 and not endpoint.startswith("exchange_"):
+        return _error("Request body too large", 413)
+
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         origin = request.headers.get("Origin")
         if origin and origin.rstrip("/") != f"{request.scheme}://{request.host}".rstrip("/"):
             return _error("Invalid request origin", 403)
 
     if LAN_MODE:
+        # File links (img/download) cannot send a custom header, so they use a
+        # short-lived HMAC-signed URL instead of exposing the token.
+        if request.endpoint == "exchange_file" and _exchange_signature_valid():
+            return None
         supplied = request.headers.get("X-PC-Control-Token", "")
         if not supplied or not secrets.compare_digest(supplied, TOKEN):
             return _error("Unauthorized", 401)
@@ -248,9 +425,10 @@ def protect_api():
 
 @app.before_request
 def initialize_com():
-    # Discord mute and static/home do not require COM; other API routes may use
-    # WinRT/pycaw/COM-backed APIs on the request thread.
-    if request.endpoint in {"home", "discord_mute"}:
+    # Hotkeys, file exchange and static/home do not require COM; other API
+    # routes may use WinRT/pycaw/COM-backed APIs on the request thread.
+    endpoint = request.endpoint or ""
+    if endpoint == "home" or endpoint.startswith(("discord_", "exchange_")):
         g.pc_control_com_initialized = False
         return None
     try:
@@ -564,29 +742,171 @@ def track():
     return jsonify({"track": get_track()})
 
 
-@app.route("/discord/mute", methods=["POST"])
-def discord_mute():
-    """Send NumPad + to Discord's configured push-to-mute/deafen binding."""
+def _discord_hotkey_response(vk, action):
+    """Send a configured Discord hotkey and report the delivery result honestly."""
     try:
-        result = _send_vk(VK_ADD)
-        elevated = _is_elevated()
-        result["server_elevated"] = elevated
+        result = _send_vk(vk)
+        result["server_elevated"] = _is_elevated()
         ok = bool(result.get("ok"))
-        log.info("Discord hotkey sent: vk=%s result=%s", VK_ADD, result)
+        log.info("Discord %s hotkey sent: vk=%s result=%s", action, vk, result)
         status = 200 if ok else 503
         payload = {
             "success": ok,
             "sent": bool(result.get("sent")),
             "state": "unknown",
-            "vk": VK_ADD,
+            "vk": vk,
             **result,
         }
         if not ok:
             payload["error"] = "hotkey_blocked_by_windows"
         return jsonify(payload), status
     except Exception as exc:
-        log.exception("Sending Discord mute hotkey failed")
+        log.exception("Sending Discord %s hotkey failed", action)
         return jsonify({"success": False, "sent": False, "error": "hotkey_send_failed", "detail": str(exc)}), 503
+
+
+@app.route("/discord/mute", methods=["POST"])
+def discord_mute():
+    """Send NumPad + for Discord's configured mute toggle."""
+    return _discord_hotkey_response(VK_ADD, "mute")
+
+
+@app.route("/discord/deafen", methods=["POST"])
+def discord_deafen():
+    """Send NumPad - for Discord's configured deafen toggle."""
+    return _discord_hotkey_response(VK_SUBTRACT, "deafen")
+
+
+@app.route("/exchange")
+def exchange_list():
+    return jsonify({
+        "files": _exchange_items(),
+        "max_upload_mb": EXCHANGE_MAX_UPLOAD_MB,
+        "folder": EXCHANGE_DIR.name,
+    })
+
+
+@app.route("/exchange/upload", methods=["POST"])
+def exchange_upload():
+    try:
+        EXCHANGE_DIR.mkdir(parents=True, exist_ok=True)
+        free = shutil.disk_usage(str(EXCHANGE_DIR)).free
+    except OSError:
+        log.exception("Preparing exchange folder failed")
+        return _error("Unable to prepare exchange folder", 503)
+    if free < 100 * 1024 * 1024:
+        return _error("Not enough free disk space", 507)
+
+    files = request.files.getlist("files") or request.files.getlist("file")
+    files = [item for item in files if item and item.filename]
+    if not files:
+        return _error("No files uploaded", 400)
+
+    uploaded = []
+    errors = []
+    with _exchange_lock:
+        for storage in files:
+            safe_name = _safe_exchange_name(storage.filename)
+            try:
+                target = _unique_exchange_path(safe_name)
+                storage.save(str(target))
+                size = target.stat().st_size
+                if size > EXCHANGE_MAX_UPLOAD:
+                    target.unlink(missing_ok=True)
+                    errors.append({"name": safe_name, "error": "too_large"})
+                    continue
+            except Exception as exc:
+                log.exception("Saving uploaded file failed: %s", storage.filename)
+                errors.append({"name": safe_name, "error": "save_failed", "detail": str(exc)})
+                continue
+            uploaded.append({"name": target.name, "size": size})
+
+    payload = {
+        "success": bool(uploaded),
+        "uploaded": uploaded,
+        "errors": errors,
+        "items": _exchange_items(),
+    }
+    return (jsonify(payload), 400) if (not uploaded and errors) else jsonify(payload)
+
+
+@app.route("/exchange/file/<path:name>")
+def exchange_file(name):
+    target = _exchange_path(name)
+    if target is None:
+        return _error("File not found", 404)
+    ext = target.suffix.lower().lstrip(".")
+    inline = request.args.get("inline") == "1" and ext in EXCHANGE_INLINE_EXT
+    response = send_from_directory(
+        str(EXCHANGE_DIR), target.name, as_attachment=not inline, conditional=True
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    if inline:
+        mime = mimetypes.guess_type(target.name)[0]
+        response.headers["Content-Type"] = mime or "application/octet-stream"
+        response.headers["Cache-Control"] = "private, max-age=300"
+    return response
+
+
+@app.route("/exchange/delete", methods=["POST"])
+def exchange_delete():
+    body = request.get_json(silent=True)
+    name = body.get("name") if isinstance(body, dict) else None
+    target = _exchange_path(name)
+    if target is None:
+        return _error("File not found", 404)
+    try:
+        target.unlink()
+    except OSError:
+        log.exception("Deleting exchange file failed: %s", name)
+        return _error("Unable to delete file", 503)
+    return jsonify({"success": True, "items": _exchange_items()})
+
+
+@app.route("/exchange/text", methods=["POST"])
+def exchange_text():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return _error("JSON body required", 400)
+    text = body.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return _error("Text is empty", 400)
+    if len(text) > EXCHANGE_MAX_TEXT:
+        return _error(f"Text is too long (max {EXCHANGE_MAX_TEXT} characters)", 400)
+    open_link = bool(body.get("open"))
+    if open_link:
+        parsed = urlparse(text.strip())
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            return _error("Only http/https links can be opened", 400)
+    try:
+        _set_clipboard_text(text)
+    except Exception:
+        log.exception("Copying text to clipboard failed")
+        return jsonify({"success": False, "error": "clipboard_unavailable"}), 503
+    if open_link:
+        try:
+            webbrowser.open(text.strip())
+        except Exception:
+            log.exception("Opening link on PC failed")
+            return jsonify({"success": False, "error": "open_failed"}), 503
+    return jsonify({"success": True, "copied": True, "opened": open_link})
+
+
+@app.route("/exchange/clipboard")
+def exchange_clipboard():
+    try:
+        text = _get_clipboard_text()
+    except Exception:
+        log.exception("Reading clipboard failed")
+        return jsonify({"success": False, "error": "clipboard_unavailable"}), 503
+    truncated = len(text) > EXCHANGE_MAX_TEXT
+    return jsonify({
+        "success": True,
+        "text": text[:EXCHANGE_MAX_TEXT],
+        "truncated": truncated,
+    })
+
 
 @app.route("/cover/<track_id>")
 def cover(track_id):
